@@ -1,0 +1,340 @@
+blueprint:
+  name: Tuinberegening (configureerbaar, mm-regen)
+  description: >
+    Sproeit één sproeigroep automatisch op basis van de hoogst gemeten
+    temperatuur van de dag en daadwerkelijk gevallen regen in millimeter.
+
+    Werking: elke dag rond het gekozen zonmoment (standaard zonsondergang)
+    worden de sproeiregels van boven naar beneden gecontroleerd. De eerste
+    regel waarvan aan alle voorwaarden wordt voldaan (minimaal aantal dagen
+    droogte, temperatuurbereik, maximale hoeveelheid regen) bepaalt de
+    sproeiduur. Is er geen regel die past, dan wordt er die dag niet
+    gesproeid.
+
+    Voor meerdere sproeigroepen: maak per groep een eigen automatisering op
+    basis van dit blueprint, elk met zijn eigen helpers (zo lopen de
+    droogte-teller en max-temperatuur van de groepen niet door elkaar).
+
+    Pomp: standaard bedient deze automatisering alleen de klep/schakelaar
+    van de sproeigroep zelf (geschikt voor een leiding die altijd onder
+    druk staat, zoals leidingwater). Heb je één fysieke pomp die achter
+    meerdere sproeigroep-kleppen zit en zelf aan/uit moet, vul dan
+    "Gedeelde pomp" en "Overige kleppen die dezelfde pomp delen" in - dan
+    schakelt deze automatisering die pomp automatisch mee in en uit,
+    rekening houdend met andere groepen die mogelijk nog aan het sproeien
+    zijn.
+  domain: automation
+  author: Bas (met Claude)
+  input:
+    pump_switch:
+      name: Sproeigroep-klep/schakelaar
+      description: De switch die deze sproeigroep zelf aan- en uitzet (klep of pomp).
+      selector:
+        entity:
+          domain: switch
+    shared_pump_switch:
+      name: Gedeelde pomp (optioneel)
+      description: >
+        Alleen invullen als er één fysieke pomp achter meerdere
+        sproeigroep-kleppen zit die zelf aan/uit geschakeld moet worden.
+        Laat leeg als de leiding altijd onder druk staat (bijvoorbeeld
+        leidingwater) - dan wordt alleen de klep hierboven bediend.
+      default: ""
+      selector:
+        entity:
+          domain: switch
+    other_group_valves:
+      name: Overige kleppen die dezelfde pomp delen (optioneel)
+      description: >
+        Alleen relevant als hierboven een gedeelde pomp is gekozen. Vul
+        hier de sproeigroep-schakelaars van de ANDERE groepen in die
+        dezelfde pomp gebruiken (dus niet deze groep zelf). Zo weet deze
+        automatisering of de pomp uit mag zodra deze groep klaar is, of
+        dat een andere groep nog aan het sproeien is en de pomp aan moet
+        blijven.
+      default: []
+      selector:
+        entity:
+          domain: switch
+          multiple: true
+    temperature_sensor:
+      name: Temperatuursensor
+      description: Buitentemperatuursensor waarvan het dagmaximum wordt bijgehouden.
+      selector:
+        entity:
+          domain: sensor
+          device_class: temperature
+    rain_sensor:
+      name: Regensensor (mm)
+      description: >
+        Sensor of helper die de hoeveelheid regen in millimeter weergeeft
+        sinds de vorige sproeibeurt (bijvoorbeeld een dagelijkse regenmeter-
+        teller die om middernacht reset).
+      selector:
+        entity:
+          domain:
+            - sensor
+            - input_number
+    weather_entity:
+      name: Weerstation (optioneel)
+      description: >
+        Wordt alleen gebruikt om te sproeien over te slaan bij een hoge
+        regenkans, via de instelling hieronder. Laat leeg om dit uit te
+        schakelen.
+      default: ""
+      selector:
+        entity:
+          domain: weather
+    skip_if_rain_probability_above:
+      name: Sla over bij regenkans hoger dan (%)
+      description: >
+        Alleen actief als hierboven een weerstation is gekozen. Sproeien
+        wordt overgeslagen als de regenkans voor vandaag boven dit
+        percentage ligt.
+      default: 80
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+    enable_helper:
+      name: Helper - actief (aan/uit)
+      description: input_boolean waarmee je deze sproeigroep volledig kunt pauzeren.
+      selector:
+        entity:
+          domain: input_boolean
+    last_watering_helper:
+      name: Helper - laatst gesproeid
+      description: input_datetime die de laatste sproeibeurt van deze groep bijhoudt.
+      selector:
+        entity:
+          domain: input_datetime
+    max_temp_helper:
+      name: Helper - hoogste temperatuur vandaag
+      description: input_number die dagelijks het dagmaximum van de temperatuursensor bijhoudt.
+      selector:
+        entity:
+          domain: input_number
+    sun_event:
+      name: Zonmoment
+      default: sunset
+      selector:
+        select:
+          options:
+            - label: Zonsondergang
+              value: sunset
+            - label: Zonsopkomst
+              value: sunrise
+    sun_offset:
+      name: Tijdsverschuiving t.o.v. zonmoment
+      default: "00:00:00"
+      selector:
+        time: {}
+    watering_rules:
+      name: Sproeiregels
+      description: >
+        Lijst met regels, van boven naar beneden gecontroleerd - de eerste
+        passende regel wint. Velden per regel: min_days_since (minimaal
+        aantal dagen sinds de vorige beurt), temp_min / temp_max
+        (bereik van de hoogst gemeten temperatuur in °C, temp_max
+        exclusief), max_rain_mm (sla over als er sindsdien meer dan dit
+        aantal mm gevallen is), duration_minutes (sproeiduur).
+      default:
+        - min_days_since: 0
+          temp_min: 30
+          temp_max: 99
+          max_rain_mm: 20
+          duration_minutes: 45
+        - min_days_since: 2
+          temp_min: 26
+          temp_max: 30
+          max_rain_mm: 15
+          duration_minutes: 30
+        - min_days_since: 3
+          temp_min: 21
+          temp_max: 26
+          max_rain_mm: 10
+          duration_minutes: 20
+        - min_days_since: 3
+          temp_min: 15
+          temp_max: 21
+          max_rain_mm: 10
+          duration_minutes: 15
+      selector:
+        object: {}
+    start_actions:
+      name: Extra acties bij start (optioneel)
+      default: []
+      selector:
+        action: {}
+    stop_actions:
+      name: Extra acties bij stop (optioneel)
+      default: []
+      selector:
+        action: {}
+
+mode: parallel
+max: 10
+
+triggers:
+  - trigger: state
+    entity_id: !input temperature_sensor
+    id: temp_track
+  - trigger: time
+    at: "00:00:00"
+    id: daily_reset
+  - trigger: sun
+    event: !input sun_event
+    offset: !input sun_offset
+    id: watering_time
+
+actions:
+  # Inputs één keer als variabelen resolven zodat ze in alle takken
+  # hieronder in templates gebruikt kunnen worden.
+  - variables:
+      temperature_sensor: !input temperature_sensor
+      max_temp_helper: !input max_temp_helper
+      rain_sensor: !input rain_sensor
+      last_watering_helper: !input last_watering_helper
+      weather_entity: !input weather_entity
+      skip_if_rain_probability_above: !input skip_if_rain_probability_above
+      shared_pump_switch: !input shared_pump_switch
+      other_group_valves: !input other_group_valves
+
+  - choose:
+      # --- Tak 1: temperatuur veranderd - dagmaximum bijhouden ---
+      - conditions:
+          - condition: trigger
+            id: temp_track
+        sequence:
+          - variables:
+              current_temp: "{{ states(temperature_sensor) | float(-99) }}"
+              tracked_max: "{{ states(max_temp_helper) | float(-99) }}"
+          - if:
+              - condition: template
+                value_template: "{{ current_temp > tracked_max }}"
+            then:
+              - action: input_number.set_value
+                target:
+                  entity_id: !input max_temp_helper
+                data:
+                  value: "{{ current_temp }}"
+
+      # --- Tak 2: middernacht - dagmaximum resetten voor de nieuwe dag ---
+      - conditions:
+          - condition: trigger
+            id: daily_reset
+        sequence:
+          - action: input_number.set_value
+            target:
+              entity_id: !input max_temp_helper
+            data:
+              value: "{{ states(temperature_sensor) | float(0) }}"
+
+      # --- Tak 3: sproeimoment - regels controleren en evt. sproeien ---
+      - conditions:
+          - condition: trigger
+            id: watering_time
+          - condition: state
+            entity_id: !input enable_helper
+            state: "on"
+        sequence:
+          - variables:
+              rain_mm: "{{ states(rain_sensor) | float(0) }}"
+              max_temp: "{{ states(max_temp_helper) | float(0) }}"
+              last_watering: "{{ states(last_watering_helper) }}"
+              days_since: >-
+                {{ ((now() - as_datetime(states(last_watering_helper))).total_seconds()
+                    / 86400) | int(999)
+                   if states(last_watering_helper) not in ['unknown', 'unavailable', 'none']
+                   else 999 }}
+              rules: !input watering_rules
+          # Regenkans opvragen bij het weerstation, alleen als er een gekozen is.
+          - if:
+              - condition: template
+                value_template: "{{ weather_entity not in ['', None] }}"
+            then:
+              - action: weather.get_forecasts
+                target:
+                  entity_id: "{{ weather_entity }}"
+                data:
+                  type: daily
+                response_variable: forecast_response
+          - variables:
+              rain_probability: >-
+                {{ forecast_response[weather_entity].forecast[0].precipitation_probability
+                   if (forecast_response is defined) and weather_entity not in ['', None]
+                      and forecast_response.get(weather_entity, {}).get('forecast')
+                   else -1 }}
+              matched_index: >-
+                {%- set ns = namespace(found=-1) -%}
+                {%- for r in rules -%}
+                  {%- if ns.found == -1
+                        and days_since >= (r.min_days_since | default(0))
+                        and max_temp >= (r.temp_min | default(0))
+                        and max_temp < (r.temp_max | default(99))
+                        and rain_mm < (r.max_rain_mm | default(999)) -%}
+                    {%- set ns.found = loop.index0 -%}
+                  {%- endif -%}
+                {%- endfor -%}
+                {{ ns.found }}
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ matched_index >= 0
+                     and not (rain_probability >= 0
+                              and rain_probability > (skip_if_rain_probability_above | int)) }}
+            then:
+              - choose: []
+                default: !input start_actions
+              # Gedeelde pomp (indien ingesteld) alvast aanzetten, vóór de klep opengaat.
+              - if:
+                  - condition: template
+                    value_template: "{{ shared_pump_switch not in ['', None] }}"
+                then:
+                  - action: switch.turn_on
+                    target:
+                      entity_id: "{{ shared_pump_switch }}"
+              - action: switch.turn_on
+                target:
+                  entity_id: !input pump_switch
+              - delay:
+                  minutes: "{{ rules[matched_index].duration_minutes | default(15) }}"
+              - action: switch.turn_off
+                target:
+                  entity_id: !input pump_switch
+              # Gedeelde pomp weer uitzetten, maar alleen als geen van de
+              # overige sproeigroepen op dat moment nog aan het sproeien is.
+              - if:
+                  - condition: template
+                    value_template: "{{ shared_pump_switch not in ['', None] }}"
+                then:
+                  - variables:
+                      any_other_open: >-
+                        {%- set ns = namespace(open=false) -%}
+                        {%- for e in other_group_valves -%}
+                          {%- if is_state(e, 'on') -%}
+                            {%- set ns.open = true -%}
+                          {%- endif -%}
+                        {%- endfor -%}
+                        {{ ns.open }}
+                  - if:
+                      - condition: template
+                        value_template: "{{ not any_other_open }}"
+                    then:
+                      - action: switch.turn_off
+                        target:
+                          entity_id: "{{ shared_pump_switch }}"
+              - choose: []
+                default: !input stop_actions
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: !input last_watering_helper
+                data:
+                  datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+              - action: input_number.set_value
+                target:
+                  entity_id: !input max_temp_helper
+                data:
+                  value: "{{ states(temperature_sensor) | float(0) }}"
